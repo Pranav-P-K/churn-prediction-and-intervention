@@ -33,8 +33,10 @@ def load_and_clean(csv_path: str) -> pd.DataFrame:
     if "customerID" in df.columns:
         df.drop(columns=["customerID"], inplace=True)
 
-    # TotalCharges is sometimes a string with spaces
+    # Ensure numeric columns are actually numeric
     df["TotalCharges"] = pd.to_numeric(df["TotalCharges"], errors="coerce")
+    df["tenure"] = pd.to_numeric(df["tenure"], errors="coerce")
+    df["MonthlyCharges"] = pd.to_numeric(df["MonthlyCharges"], errors="coerce")
 
     # Encode target
     df[TARGET_COL] = (df[TARGET_COL].str.strip().str.lower() == "yes").astype(int)

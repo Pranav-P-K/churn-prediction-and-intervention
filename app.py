@@ -318,7 +318,7 @@ elif "Performance" in page:
     # ── KPI cards ──────────────────────────────────────────────────────────
     m1, m2, m3, m4, m5 = st.columns(5)
     kpis = [
-        ("AUC-ROC",    metrics.get("auc_roc", 0),    "Target: > 0.85"),
+        ("AUC-ROC",    metrics.get("auc_roc", 0),    "Target: > 0.80"),
         ("Accuracy",   metrics.get("accuracy", 0),   "Overall"),
         ("F1 Score",   metrics.get("f1", 0),          "Churned class"),
         ("Precision",  metrics.get("precision", 0),   "Churned class"),

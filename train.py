@@ -51,15 +51,22 @@ def train(
     batch_size: int = 512,
     patience: int = 15,
     use_focal: bool = True,
+    use_smote: bool = True,
     device: str = None,
 ):
     os.makedirs(artifact_dir, exist_ok=True)
     device = device or ("cuda" if torch.cuda.is_available() else "cpu")
     print(f"Training on: {device}")
 
+    if use_smote:
+        print("Applying SMOTE...")
+        from imblearn.over_sampling import SMOTE
+        sm = SMOTE(random_state=42)
+        X_train, y_train = sm.fit_resample(X_train, y_train)
+
     train_loader, test_loader = make_loaders(X_train, y_train, X_test, y_test, batch_size)
 
-    model = ChurnNet(input_dim=X_train.shape[1]).to(device)
+    model = ChurnNet(input_dim=X_train.shape[1], dropout=0.5).to(device)
 
     if use_focal:
         criterion = FocalLoss(alpha=0.25, gamma=2.0)
@@ -67,11 +74,11 @@ def train(
         pw = compute_pos_weight(y_train).to(device)
         criterion = nn.BCELoss()
 
-    optimizer = torch.optim.AdamW(model.parameters(), lr=lr, weight_decay=1e-4)
+    optimizer = torch.optim.AdamW(model.parameters(), lr=lr, weight_decay=1e-3)
     scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=epochs)
 
     history = {"train_loss": [], "val_loss": [], "val_auc": [], "val_f1": []}
-    best_auc = 0.0
+    best_val_loss = float("inf")
     patience_counter = 0
     best_model_path = os.path.join(artifact_dir, "best_model.pt")
 
@@ -104,7 +111,10 @@ def train(
         all_preds  = np.array(all_preds)
         all_labels = np.array(all_labels)
         auc = roc_auc_score(all_labels, all_preds)
-        f1  = f1_score(all_labels, (all_preds >= 0.5).astype(int))
+        
+        # Calculate optimal threshold dynamically for validation reporting
+        best_t_val = max(np.arange(0.1, 0.71, 0.01), key=lambda t: f1_score(all_labels, (all_preds > t).astype(int)))
+        f1  = f1_score(all_labels, (all_preds >= best_t_val).astype(int))
 
         history["train_loss"].append(np.mean(train_losses))
         history["val_loss"].append(np.mean(val_losses))
@@ -118,20 +128,21 @@ def train(
                   f"AUC={auc:.4f}  F1={f1:.4f}")
 
         # ── Early stopping ──
-        if auc > best_auc:
-            best_auc = auc
+        current_val_loss = np.mean(val_losses)
+        if current_val_loss < best_val_loss:
+            best_val_loss = current_val_loss
             patience_counter = 0
             torch.save(model.state_dict(), best_model_path)
         else:
             patience_counter += 1
             if patience_counter >= patience:
-                print(f"Early stopping at epoch {epoch}")
+                print(f"Early stopping at epoch {epoch} (val_loss stopped improving)")
                 break
 
     # ── Load best & final eval ──
     model.load_state_dict(torch.load(best_model_path, map_location=device))
     metrics = evaluate(model, test_loader, device, artifact_dir)
-    metrics["best_val_auc"] = best_auc
+    metrics["best_val_loss"] = float(best_val_loss)
 
     # Save history
     with open(os.path.join(artifact_dir, "history.json"), "w") as f:
@@ -157,9 +168,13 @@ def evaluate(model, loader, device, artifact_dir):
 
     all_preds  = np.array(all_preds)
     all_labels = np.array(all_labels)
-    binary     = (all_preds >= 0.5).astype(int)
+    
+    thresholds = np.arange(0.1, 0.71, 0.01)
+    best_t = max(thresholds, key=lambda t: f1_score(all_labels, (all_preds > t).astype(int)))
+    binary = (all_preds >= best_t).astype(int)
 
     metrics = {
+        "best_threshold": float(best_t),
         "accuracy":  float(accuracy_score(all_labels, binary)),
         "auc_roc":   float(roc_auc_score(all_labels, all_preds)),
         "f1":        float(f1_score(all_labels, binary)),

@@ -82,8 +82,15 @@ def predict_batch(csv_path: str, artifact_dir: str = ARTIFACT_DIR) -> pd.DataFra
     with torch.no_grad():
         probs = model(torch.tensor(X, dtype=torch.float32)).numpy()
 
+    threshold = 0.5
+    metrics_path = os.path.join(artifact_dir, "metrics.json")
+    if os.path.exists(metrics_path):
+        with open(metrics_path, "r") as f:
+            metrics = json.load(f)
+            threshold = metrics.get("best_threshold", 0.5)
+
     df["churn_probability"] = probs
-    df["predicted_churn"]   = (probs >= 0.5).astype(int)
+    df["predicted_churn"]   = (probs >= threshold).astype(int)
     df["risk_tier"] = pd.cut(
         probs,
         bins=[-0.001, 0.25, 0.50, 0.75, 1.001],
@@ -94,16 +101,37 @@ def predict_batch(csv_path: str, artifact_dir: str = ARTIFACT_DIR) -> pd.DataFra
 
 if __name__ == "__main__":
     # Quick smoke test
+    # sample = {
+    #     "gender": "Male", "SeniorCitizen": 0, "Partner": "No",
+    #     "Dependents": "No", "tenure": 3, "PhoneService": "Yes",
+    #     "MultipleLines": "No", "InternetService": "Fiber optic",
+    #     "OnlineSecurity": "No", "OnlineBackup": "No",
+    #     "DeviceProtection": "No", "TechSupport": "No",
+    #     "StreamingTV": "No", "StreamingMovies": "No",
+    #     "Contract": "Month-to-month", "PaperlessBilling": "Yes",
+    #     "PaymentMethod": "Electronic check",
+    #     "MonthlyCharges": 85.0, "TotalCharges": "255.0",
+    # }
     sample = {
-        "gender": "Male", "SeniorCitizen": 0, "Partner": "No",
-        "Dependents": "No", "tenure": 3, "PhoneService": "Yes",
-        "MultipleLines": "No", "InternetService": "Fiber optic",
-        "OnlineSecurity": "No", "OnlineBackup": "No",
-        "DeviceProtection": "No", "TechSupport": "No",
-        "StreamingTV": "No", "StreamingMovies": "No",
-        "Contract": "Month-to-month", "PaperlessBilling": "Yes",
-        "PaymentMethod": "Electronic check",
-        "MonthlyCharges": 85.0, "TotalCharges": "255.0",
+        "gender": "Female",
+        "SeniorCitizen": 1,
+        "Partner": "Yes",
+        "Dependents": "Yes",
+        "tenure": 72,
+        "PhoneService": "No",
+        "MultipleLines": "No phone service",
+        "InternetService": "DSL",
+        "OnlineSecurity": "Yes",
+        "OnlineBackup": "Yes",
+        "DeviceProtection": "Yes",
+        "TechSupport": "Yes",
+        "StreamingTV": "Yes",
+        "StreamingMovies": "Yes",
+        "Contract": "Two year",
+        "PaperlessBilling": "No",
+        "PaymentMethod": "Credit card (automatic)",
+        "MonthlyCharges": 20.0,
+        "TotalCharges": "1440.0",
     }
     result = predict_single(sample)
     print(json.dumps(result, indent=2))
